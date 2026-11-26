@@ -210,6 +210,9 @@ function M.publish()
     monitors[#monitors + 1] = '{"name":' .. json_string(monitor.name)
       .. ',"workspaces":{' .. table.concat(workspaces, ',') .. '}}'
   end
+  -- Never clobber view.json with an empty monitor list (e.g. when
+  -- omarchy-menu-keybindings scans hyprland.lua in a stubbed Lua VM).
+  if #monitors == 0 then return end
   local content = '{"version":1,"projects":' .. json_array(projects)
     .. ',"monitors":' .. json_array(monitors) .. '}\n'
   -- Active project highlighting comes from compositor events. Rewriting an

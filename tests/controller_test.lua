@@ -583,5 +583,23 @@ test('reload clears temporary focus blocking and removes protection when a profi
   equal(#window.tags, 0)
 end)
 
+test('empty monitor scans never overwrite an existing published view', function()
+  local view = os.tmpname()
+  local controller, _, config = fixture({ state_file = view })
+  local stream = assert(io.open(view))
+  local before = stream:read('*a')
+  stream:close()
+  assert(before:find('"name":"left"', 1, true))
+  assert(before:find('"name":"right"', 1, true))
+  monitors, focused = {}, nil
+  dofile('hypr/controller.lua').setup(config)
+  controller.publish()
+  stream = assert(io.open(view))
+  local after = stream:read('*a')
+  stream:close()
+  equal(after, before)
+  os.remove(view)
+end)
+
 print(string.format('%d passed, %d failed', passes, failures))
 os.exit(failures > 0 and 1 or 0)
