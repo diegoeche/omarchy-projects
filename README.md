@@ -204,7 +204,10 @@ apps automatically when switching projects. The Apps button is hidden when the
 selected project has no configured apps.
 
 Window matching uses the launcher's `StartupWMClass`. For separate profiles of
-an app that share a window class, add an exact environment match:
+an app that share a window class, add an exact environment match or command-line
+substrings (`cmdline` / `exclude_cmdline`). For shared-process multi-window apps
+that should stay within the selected project without moving another project's
+window, add `"scope": "project"`:
 
 ```json
 {
@@ -218,10 +221,11 @@ an app that share a window class, add an exact environment match:
 }
 ```
 
-The environment values must match the GUI process; `~/` expands to your home
-directory. Only the matching instance is focused or moved. Without a window
-class, the desktop file identity supplied by GIO is used. Activation listens
-for compositor events only while a window is starting, for up to 20 seconds.
+Environment and command-line values must match the GUI process; `~/` expands to
+your home directory. Only the matching instance is focused or moved. Without a
+window class or process matcher, the desktop file identity supplied by GIO is
+used. Activation listens for compositor events only while a window is starting,
+for up to 20 seconds.
 
 ```sh
 omarchy-projects apps                         # menu for the selected project

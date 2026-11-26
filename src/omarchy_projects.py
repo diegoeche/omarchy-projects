@@ -49,6 +49,13 @@ def validate_environment(env, label):
         raise ProjectError(label + " needs 1–8 environment names with nonempty literal values")
 
 
+def validate_cmdline(values, label):
+    if (not isinstance(values, list) or not 1 <= len(values) <= 8
+            or any(not isinstance(item, str) or not 1 <= len(item) <= 4096
+                   or any(ord(char) < 32 for char in item) for item in values)):
+        raise ProjectError(label + " needs 1–8 nonempty literal command-line substrings")
+
+
 def validate_apps(value):
     if not isinstance(value, list) or len(value) > 24:
         raise ProjectError("apps must be a list of up to 24 application entries")
@@ -74,13 +81,20 @@ def validate_apps(value):
         names.add(name)
         if "match" in app:
             match = app["match"]
-            if not isinstance(match, dict) or not match or set(match) - {"class", "env"}:
-                raise ProjectError("app match needs class and/or env")
+            if (not isinstance(match, dict) or not match
+                    or set(match) - {"class", "env", "cmdline", "exclude_cmdline", "scope"}):
+                raise ProjectError("app match supports class, env, cmdline, exclude_cmdline, and scope")
             if "class" in match and (not isinstance(match["class"], str) or not 1 <= len(match["class"]) <= 256
                     or any(ord(char) < 32 for char in match["class"])):
                 raise ProjectError("app match class must be a window class name")
             if "env" in match:
                 validate_environment(match["env"], "app match env")
+            if "cmdline" in match:
+                validate_cmdline(match["cmdline"], "app match cmdline")
+            if "exclude_cmdline" in match:
+                validate_cmdline(match["exclude_cmdline"], "app match exclude_cmdline")
+            if "scope" in match and match["scope"] not in ("global", "project"):
+                raise ProjectError("app match scope must be global or project")
 
 
 def paths(home=None):
@@ -268,6 +282,11 @@ def desktop_entry(name):
     raise ProjectError("application is not installed: " + name)
 
 
+def expand_match_value(value):
+    home = str(Path.home())
+    return re.sub(r"(^|=)~/", lambda m: m.group(1) + home + "/", value)
+
+
 def app_window_match(app, entry):
     match = dict(app.get("match", {}))
     if "class" not in match:
@@ -279,16 +298,25 @@ def app_window_match(app, entry):
         wmclass = desktop.get("Desktop Entry", "StartupWMClass", fallback="")
         if wmclass:
             match["class"] = wmclass
-    if not match:
+    if not any(key in match for key in ("class", "env", "cmdline", "exclude_cmdline")):
         # GIO supplies this identity to applications started from a desktop entry.
         match["env"] = {"GIO_LAUNCHED_DESKTOP_FILE": str(entry)}
     return match
 
 
-def matching_app_window(match):
+def project_workspace_ids(project, locations):
+    view = json.loads((locations["state"] / "view.json").read_text())
+    return {monitor["workspaces"][project["id"]]
+            for monitor in view.get("monitors", [])
+            if project["id"] in monitor.get("workspaces", {})}
+
+
+def matching_app_window(match, workspaces=None):
     candidates = []
     for window in json.loads(hyprctl("-j", "clients")):
         if not window.get("mapped", True) or window.get("hidden", False):
+            continue
+        if workspaces is not None and (window.get("workspace") or {}).get("id") not in workspaces:
             continue
         if "class" in match and window.get("class") != match["class"]:
             continue
@@ -300,6 +328,16 @@ def matching_app_window(match):
                            for key, value in match["env"].items()):
                     continue
             except (OSError, ValueError, KeyError):
+                continue
+        if match.get("cmdline") or match.get("exclude_cmdline"):
+            try:
+                with (Path("/proc") / str(int(window["pid"])) / "cmdline").open("rb") as stream:
+                    cmdline = stream.read(1024 * 1024).replace(b"\0", b" ").decode("utf-8", "replace")
+            except (OSError, ValueError, KeyError):
+                continue
+            if any(expand_match_value(pattern) not in cmdline for pattern in match.get("cmdline", ())):
+                continue
+            if any(expand_match_value(pattern) in cmdline for pattern in match.get("exclude_cmdline", ())):
                 continue
         candidates.append(window)
     def recency(window):
@@ -362,12 +400,13 @@ def launch_project_app(project, app_id, locations):
             call("show", project["id"])
             events.wait(lambda: project_is_selected(project, locations), 3,
                         "could not switch to " + project["name"])
-        window = matching_app_window(match)
+        workspaces = project_workspace_ids(project, locations) if match.get("scope") == "project" else None
+        window = matching_app_window(match, workspaces=workspaces)
         if window is None:
             # GIO interprets desktop Exec fields; no shell command is built.
             subprocess.Popen(["gio", "launch", str(entry)], stdin=subprocess.DEVNULL,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-            window = events.wait(lambda: matching_app_window(match), 20,
+            window = events.wait(lambda: matching_app_window(match, workspaces=workspaces), 20,
                                  "no matching window appeared for " + app["name"])
         # A launcher's own activation may focus a window on another workspace.
         if not project_is_selected(project, locations):

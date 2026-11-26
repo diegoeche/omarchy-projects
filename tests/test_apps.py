@@ -42,11 +42,20 @@ class ProjectAppsTests(unittest.TestCase):
                 projects.validate(dict(self.config, projects=[dict(self.project, apps=value)]))
 
     def test_instance_match_accepts_literal_profiles_and_rejects_malformed_values(self):
-        app = dict(self.project["apps"][0], match={"class": "editor", "env": {"EDITOR_PROFILE": "~/atlas"}})
+        app = dict(self.project["apps"][0], match={
+            "class": "editor",
+            "env": {"EDITOR_PROFILE": "~/atlas"},
+            "cmdline": ["--user-data-dir=~/.config/profiles/atlas"],
+            "exclude_cmdline": ["--incognito"],
+            "scope": "project",
+        })
         projects.validate(dict(self.config, projects=[dict(self.project, apps=[app])]))
         for match in (None, [], {}, {"unknown": "x"}, {"class": []}, {"class": "bad\nclass"},
                       {"env": []}, {"env": {}}, {"env": {"invalid=name": "x"}},
-                      {"env": {"PROFILE": "bad\nvalue"}}):
+                      {"env": {"PROFILE": "bad\nvalue"}},
+                      {"cmdline": []}, {"cmdline": [""]}, {"cmdline": ["bad\ncmd"]}, {"cmdline": ["a"] * 9},
+                      {"exclude_cmdline": []}, {"exclude_cmdline": [123]},
+                      {"scope": "monitor"}, {"scope": True}):
             with self.subTest(match=match), self.assertRaises(projects.ProjectError):
                 projects.validate(dict(self.config, projects=[dict(self.project, apps=[dict(app, match=match)])]))
 
@@ -109,6 +118,57 @@ class ProjectAppsTests(unittest.TestCase):
             self.assertEqual(projects.matching_app_window(match)["address"], "0x200")
             self.assertIsNone(projects.matching_app_window(dict(match, env={"EDITOR_PROFILE": "missing"})))
 
+    def test_window_matching_supports_cmdline_exclusions_and_project_scope(self):
+        home = str(Path.home())
+        windows = [
+            {"class": "chromium", "pid": 100, "address": "0x100", "workspace": {"id": 1}, "focusHistoryID": 0},
+            {"class": "chromium", "pid": 200, "address": "0x200", "workspace": {"id": 14}, "focusHistoryID": 1},
+            {"class": "chromium", "pid": 300, "address": "0x300", "workspace": {"id": 2}, "focusHistoryID": 2},
+        ]
+        cmdlines = {
+            100: b"/usr/lib/chromium/chromium\0--ozone-platform=wayland\0",
+            200: f"/usr/lib/chromium/chromium --user-data-dir={home}/.config/chromium-profiles/sorted\0".encode(),
+            300: b"/usr/lib/chromium/chromium\0--new-window\0",
+        }
+        def read_cmdline(path, *_):
+            return io.BytesIO(cmdlines[int(path.parent.name)])
+        with (patch.object(projects, "hyprctl", return_value=json.dumps(windows)),
+              patch.object(Path, "open", autospec=True, side_effect=read_cmdline)):
+            isolated = {"class": "chromium", "cmdline": ["--user-data-dir=~/.config/chromium-profiles/sorted"]}
+            self.assertEqual(projects.matching_app_window(isolated)["address"], "0x200")
+            personal = {"class": "chromium", "exclude_cmdline": ["--user-data-dir=~/.config/chromium-profiles/"]}
+            self.assertEqual(projects.matching_app_window(personal, workspaces={2, 12})["address"], "0x300")
+            self.assertIsNone(projects.matching_app_window(personal, workspaces={3, 13}))
+            self.assertIsNone(projects.matching_app_window(personal, workspaces={4, 14}))
+
+    def test_project_scoped_launch_opens_new_window_without_stealing_other_project_windows(self):
+        project = dict(self.project, apps=[{
+            "id": "browser",
+            "name": "Browser",
+            "desktop": "project-browser.desktop",
+            "match": {"class": "chromium", "scope": "project"},
+        }])
+        with tempfile.TemporaryDirectory() as temporary:
+            locations = projects.paths(temporary)
+            locations["state"].mkdir(parents=True)
+            (locations["state"] / "view.json").write_text(json.dumps({
+                "monitors": [
+                    {"name": "HDMI-A-1", "workspaces": {"atlas": 1, "boreal": 2}},
+                    {"name": "DP-3", "workspaces": {"atlas": 11, "boreal": 12}},
+                ]
+            }))
+            with (patch.object(projects, "desktop_entry", return_value=Path("/tmp/project-browser.desktop")),
+                  patch.object(projects, "AppEvents") as subscription,
+                  patch.object(projects, "project_is_selected", return_value=True),
+                  patch.object(projects, "matching_app_window", return_value=None) as matcher,
+                  patch.object(projects, "call") as compositor,
+                  patch.object(projects.subprocess, "Popen") as spawn):
+                subscription.return_value.__enter__.return_value.wait.return_value = {"address": "0x789"}
+                projects.launch_project_app(project, "browser", locations)
+                matcher.assert_called_once_with({"class": "chromium", "scope": "project"}, workspaces={1, 11})
+                self.assertEqual(spawn.call_args.args[0], ["gio", "launch", "/tmp/project-browser.desktop"])
+                compositor.assert_called_once_with("activate_app", "atlas", "0x789")
+
     def test_startup_window_class_is_read_without_interpreting_desktop_commands(self):
         with tempfile.TemporaryDirectory() as temporary:
             entry = Path(temporary) / "chat.desktop"
@@ -117,6 +177,11 @@ class ProjectAppsTests(unittest.TestCase):
             app = dict(self.project["apps"][0], match={"env": {"PROFILE_HOME": "~/atlas"}})
             self.assertEqual(projects.app_window_match(app, entry),
                              {"class": "chat.instance", "env": {"PROFILE_HOME": "~/atlas"}})
+            scoped = Path(temporary) / "browser.desktop"
+            scoped.write_text('[Desktop Entry]\nType=Application\nExec=browser\n')
+            app_scoped = dict(self.project["apps"][0], match={"scope": "project"})
+            self.assertEqual(projects.app_window_match(app_scoped, scoped),
+                             {"scope": "project", "env": {"GIO_LAUNCHED_DESKTOP_FILE": str(scoped)}})
 
     def test_compositor_subscription_closes_after_timeout_or_disconnect(self):
         for failure in (socket.timeout(), b""):
