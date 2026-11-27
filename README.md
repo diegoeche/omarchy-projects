@@ -31,7 +31,7 @@ outside the configured projects remain clickable as `WS N`.
 - A small native Omarchy bar widget, using the existing shell and theme.
 - A CLI and installer using Python's standard library.
 - Optional project themes and wallpapers, applied through Omarchy's own commands.
-- A configurable Apps menu for each project, using installed desktop launchers.
+- A right-click menu on each project with its apps and settings.
 - An optional background clone inside the existing shell, for resident wallpapers
   and coordinated transitions.
 
@@ -180,9 +180,8 @@ special workspaces, and pinned windows are not relocated.
 
 ### Project applications
 
-The **Apps** grid icon beside the project labels opens a dropdown of the selected
-project's applications, using each desktop launcher's actual icon. Its hover
-label identifies the selected project's apps. The dropdown
+Right-click a project to open a dropdown of its applications, using each
+desktop launcher's actual icon, with **Settings** at the bottom. The dropdown
 supports mouse selection, Up/Down or j/k, Enter, and Escape. Add an `apps` list
 to a project in `projects.json`, then run
 `omarchy-projects reload`:
@@ -200,8 +199,8 @@ keep their own profiles, login sessions, icons, and launch arguments.
 
 Selecting an app brings its existing window into this project, keeping it on
 its physical monitor, or launches it if it is closed. The menu does not start
-apps automatically when switching projects. The Apps button is hidden when the
-selected project has no configured apps.
+apps automatically when switching projects. For a project with no configured
+apps, right-click opens its settings directly.
 
 Window matching uses the launcher's `StartupWMClass`. For separate profiles of
 an app that share a window class, add an exact environment match or command-line
@@ -249,8 +248,8 @@ This uses Hyprland's native workspace animation on all participating monitors.
 the setting, the layer leaves your existing workspace animations alone. The
 global Omarchy animation toggle still applies.
 
-Choose the scroll direction from the CLI, or right-click a project and select
-**Scroll vertically on all screens** / **Scroll horizontally on all screens**:
+Choose the scroll direction from the CLI, or right-click a project, choose
+**Settings**, and select **Scroll vertically on all screens** / **Scroll horizontally on all screens**:
 
 ```sh
 omarchy-projects transition vertical
@@ -348,9 +347,10 @@ the in-process Lua module directly. Project labels are rendered as plain text.
 
 ## Project themes and wallpapers
 
-Right-click a project name to open its appearance menu. **Open Aether** switches
-to that project and opens the existing Aether app. When the look is ready,
-right-click the project again and choose **Save current theme and wallpaper**.
+Right-click a project name and choose **Settings** to open its appearance menu.
+**Open Aether** switches to that project and opens the existing Aether app. When
+the look is ready, open the project's **Settings** again and choose **Save current
+theme and wallpaper**.
 This saves the installed theme's name and a durable copy of the wallpaper.
 
 Switching projects then restores the saved wallpaper and palette. Aether edits

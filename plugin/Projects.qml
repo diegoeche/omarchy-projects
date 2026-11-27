@@ -11,23 +11,59 @@ BarWidget {
   moduleName: "diegoeche.projects"
   property var view: ({ projects: [], monitors: [] })
   property bool opened: false
-  readonly property var appsProject: root.currentProject()
-  readonly property bool hasApps: appsProject !== null && appsProject.app_count > 0
-  onAppsProjectChanged: close()
+  // The project whose menu is open, and the bar button it hangs from.
+  property string menuProjectId: ""
+  property Item menuAnchor: null
+  readonly property var menuProject: root.projectById(menuProjectId)
+  onMenuProjectChanged: if (!menuProject) close()
 
-  function open() {
-    if (!root.bar || !appsProject || appsProject.app_count <= 0) return
+  function projectById(id) {
+    for (var i = 0; i < root.view.projects.length; i++)
+      if (root.view.projects[i].id === id) return root.view.projects[i]
+    return null
+  }
+
+  function buttonFor(id) {
+    for (var i = 0; i < projectRepeater.count; i++) {
+      var button = projectRepeater.itemAt(i)
+      if (button && button.modelData.id === id) return button
+    }
+    return null
+  }
+
+  function openSettings(project) {
+    if (root.bar && project) root.bar.run("omarchy-projects appearance menu " + Util.shellQuote(project.id))
+  }
+
+  // Right-click menu: the project's apps, then Settings. Without apps, go straight to Settings.
+  function openFor(project, anchor) {
+    if (!root.bar || !project || !anchor) return
+    if (!(project.app_count > 0)) {
+      close()
+      openSettings(project)
+      return
+    }
+    menuProjectId = project.id
+    menuAnchor = anchor
     if (!appsMenuLoader.item) {
       appsMenuLoader.setSource(Qt.resolvedUrl("ProjectApps.qml"), {
-        anchorItem: appsButton, bar: root.bar, owner: root,
+        anchorItem: Qt.binding(function() { return root.menuAnchor }),
+        bar: root.bar, owner: root,
         open: Qt.binding(function() { return root.opened }),
-        project: Qt.binding(function() { return root.appsProject }),
+        project: Qt.binding(function() { return root.menuProject }),
+        settingsLabel: Qt.binding(function() { return strings.t("menu.settings") }),
         title: Qt.binding(function() {
-          return root.appsProject ? strings.t("apps.title").arg(root.appsProject.name) : strings.t("apps.accessible")
+          return root.menuProject ? strings.t("apps.title").arg(root.menuProject.name) : strings.t("apps.accessible")
         })
       })
     }
     if (appsMenuLoader.item) opened = true
+  }
+
+  // `omarchy-projects apps` summons the widget: open the selected project's menu.
+  function open() {
+    var project = root.currentProject()
+    if (project) openFor(project, root.buttonFor(project.id))
   }
   function close() { opened = false }
   function toggle() { opened ? close() : open() }
@@ -130,11 +166,12 @@ BarWidget {
 
   GridLayout {
     id: grid
-    columns: root.vertical ? 1 : Math.max(1, root.view.projects.length + root.extraWorkspaces().length + (root.hasApps ? 1 : 0))
+    columns: root.vertical ? 1 : Math.max(1, root.view.projects.length + root.extraWorkspaces().length)
     columnSpacing: root.vertical ? 0 : Style.space(1)
     rowSpacing: root.vertical ? Style.space(2) : 0
 
     Repeater {
+      id: projectRepeater
       model: root.view.projects
       WidgetButton {
         id: projectButton
@@ -215,8 +252,9 @@ BarWidget {
           color: projectButton.activeColor
         }
         onPressed: function(button) {
-          if (button === Qt.RightButton && root.bar) {
-            root.bar.run("omarchy-projects appearance menu " + Util.shellQuote(modelData.id))
+          if (button === Qt.RightButton) {
+            if (root.opened && root.menuProjectId === modelData.id) root.close()
+            else root.openFor(modelData, projectButton)
           } else {
             root.run("omarchy_projects.show(" + JSON.stringify(modelData.id) + ")")
           }
@@ -240,25 +278,6 @@ BarWidget {
       }
     }
 
-    WidgetButton {
-      id: appsButton
-      objectName: "project-apps-button"
-      readonly property var project: root.appsProject
-      readonly property bool available: project !== null && project.app_count > 0
-      visible: available
-      bar: root.bar
-      text: "󰀻"
-      tooltipText: !project ? strings.t("apps.chooseProject")
-        : available ? strings.t("apps.title").arg(project.name) : strings.t("apps.empty").arg(project.name)
-      Accessible.name: project ? strings.t("apps.title").arg(project.name) : strings.t("apps.accessible")
-      Accessible.role: Accessible.Button
-      interactive: available
-      horizontalMargin: 7
-      fixedHeight: root.barSize
-      onPressed: {
-        if (available) root.toggle()
-      }
-    }
   }
 
   Loader {
@@ -268,6 +287,10 @@ BarWidget {
         root.close()
         if (root.bar) root.bar.run("omarchy-projects apps launch " + Util.shellQuote(appId)
           + " --project " + Util.shellQuote(projectId))
+      })
+      item.settingsRequested.connect(function(projectId) {
+        root.close()
+        root.openSettings(root.projectById(projectId))
       })
     }
   }

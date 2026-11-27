@@ -8,11 +8,16 @@ KeyboardPanel {
   id: root
   property var project: null
   readonly property var apps: project && Array.isArray(project.apps) ? project.apps.slice(0, 24) : []
+  // Apps first, then a trailing Settings action for the same project.
+  readonly property var entries: apps.concat([{ id: "settings", name: settingsLabel, settings: true }])
   property int selectedIndex: 0
   property string title: ""
+  property string settingsLabel: "Settings"
   signal chosen(string projectId, string appId)
+  signal settingsRequested(string projectId)
 
   function iconSource(app) {
+    if (app.settings) return ""
     var id = String(app.desktop || "")
     if (id.length > 255 || /[\/\\\u0000-\u001f]/.test(id)) return ""
     if (id.slice(-8) === ".desktop") id = id.slice(0, -8)
@@ -26,15 +31,19 @@ KeyboardPanel {
   }
 
   function choose(index) {
-    if (!project || index < 0 || index >= apps.length) return
+    if (!project || index < 0 || index >= entries.length) return
+    if (!/^[a-z][a-z0-9_-]{0,39}$/.test(String(project.id))) return
+    if (index === apps.length) {
+      settingsRequested(project.id)
+      return
+    }
     var app = apps[index]
-    if (!/^[a-z][a-z0-9_-]{0,39}$/.test(String(project.id))
-        || !/^[a-z][a-z0-9_-]{0,39}$/.test(String(app.id))) return
+    if (!/^[a-z][a-z0-9_-]{0,39}$/.test(String(app.id))) return
     chosen(project.id, app.id)
   }
 
   function moveSelection(delta) {
-    if (apps.length > 0) selectedIndex = (selectedIndex + delta + apps.length) % apps.length
+    selectedIndex = (selectedIndex + delta + entries.length) % entries.length
     if (loadedContent) loadedContent.list.positionViewAtIndex(selectedIndex, ListView.Contain)
   }
 
@@ -71,9 +80,9 @@ KeyboardPanel {
       ListView {
         id: list
         width: parent.width
-        height: Math.min(root.apps.length * Style.space(42), Style.space(360))
+        height: Math.min(root.entries.length * Style.space(42), Style.space(360))
         clip: true
-        model: root.apps
+        model: root.entries
         boundsBehavior: Flickable.StopAtBounds
         delegate: Rectangle {
           id: row
@@ -86,6 +95,15 @@ KeyboardPanel {
           Accessible.role: Accessible.Button
           Accessible.name: String(modelData.name || "").slice(0, 48)
           Accessible.onPressAction: root.choose(index)
+
+          Rectangle {
+            visible: row.modelData.settings === true && row.index > 0
+            anchors.top: parent.top
+            x: Style.space(10)
+            width: parent.width - Style.space(20)
+            height: 1
+            color: Util.alpha(Commons.Color.foreground, 0.12)
+          }
 
           Image {
             id: appIcon
@@ -105,7 +123,8 @@ KeyboardPanel {
             anchors.centerIn: appIcon
             visible: appIcon.status === Image.Error || appIcon.source.toString() === ""
             textFormat: Text.PlainText
-            text: "󰀻"
+            objectName: "project-app-glyph-" + row.modelData.id
+            text: row.modelData.settings === true ? "󰒓" : "󰀻"
             font.family: Style.font.family
             font.pixelSize: Style.font.iconLarge
             color: Commons.Color.foreground

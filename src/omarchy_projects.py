@@ -528,7 +528,7 @@ def appearance_command(args, config, locations):
         apply_requested(locations, load_config)
         choices = ["Open Aether", "Save current theme and wallpaper",
                    "Scroll vertically on all screens", "Scroll horizontally on all screens"]
-        result = subprocess.run(["omarchy", "menu", "select", "Project appearance", *choices],
+        result = subprocess.run(["omarchy", "menu", "select", project["name"] + " settings", *choices],
                                 capture_output=True, text=True)
         if result.returncode:
             return

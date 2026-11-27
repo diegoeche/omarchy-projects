@@ -28,6 +28,7 @@ import Quickshell
 import "plugin" as Projects
 Scope {
   property var choices: []
+  property var settings: []
   Projects.ProjectApps {
     id: menu
     anchorItem: null
@@ -37,7 +38,9 @@ Scope {
       { id: "chat", name: '<img src="https://invalid.test/name">', desktop: "Chat Atlas.desktop" },
       { id: "remote", name: "Remote", desktop: "Remote.desktop" }
     ] })
+    settingsLabel: '<b>Settings</b>'
     onChosen: function(projectId, appId) { choices.push([projectId, appId]) }
+    onSettingsRequested: function(projectId) { settings.push(projectId) }
   }
   Timer {
     property int attempts: 0
@@ -69,6 +72,14 @@ Scope {
       menu.moveSelection(1)
       menu.choose(menu.selectedIndex)
       menu.choose(-1)
+      if (objects["project-app-name-settings"].text !== "<b>Settings</b>" || !objects["project-app-glyph-settings"].visible)
+        throw new Error("Settings entry missing, not literal, or without its glyph")
+      menu.moveSelection(1)
+      if (menu.selectedIndex !== 2) throw new Error("Settings is not the last entry")
+      menu.choose(menu.selectedIndex)
+      menu.moveSelection(1)
+      if (menu.selectedIndex !== 0) throw new Error("Selection did not wrap past Settings")
+      if (JSON.stringify(settings) !== '["atlas"]') throw new Error("Settings did not target the project: " + JSON.stringify(settings))
       if (JSON.stringify(choices) !== '[["atlas","chat"],["atlas","remote"]]')
         throw new Error("App selection lost its namespace or id: " + JSON.stringify(choices))
       if (menu.open) throw new Error("Smoke test mapped a desktop panel")
@@ -92,7 +103,7 @@ Scope {
         output = result.stdout + result.stderr
         if result.returncode or "PROJECT_APPS_MENU_PASS" not in output or "Binding loop detected" in output:
             raise SystemExit(output)
-        print("PASS native app menu: desktop icons, literal labels, blocked remote icons, and namespaced selection")
+        print("PASS native app menu: desktop icons, literal labels, blocked remote icons, namespaced selection, and trailing Settings")
 
 
 if __name__ == "__main__":

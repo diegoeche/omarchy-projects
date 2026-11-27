@@ -76,14 +76,13 @@ Scope {
         throw new Error("Emoji-only label failed")
       if (!objects["project-emoji-composed"].visible || !objects["project-label-composed"].visible
           || objects["project-emoji-composed"].text !== "👩‍💻") throw new Error("Composed emoji and text label failed")
-      var apps = objects["project-apps-button"]
-      if (!apps.available || !apps.visible || !apps.interactive || apps.project.id !== "badge"
-          || apps.tooltipText !== "Icon only apps") throw new Error("Apps did not follow the selected project")
+      if (objects["project-apps-button"]) throw new Error("The separate Apps button is back")
+      if (projects.projectById("badge").name !== "Icon only" || projects.projectById("nope") !== null)
+        throw new Error("Project lookup for the right-click menu failed")
+      if (projects.buttonFor("badge") !== objects["project-icon-badge"].parent.parent)
+        throw new Error("Right-click menu cannot find the project's bar button")
       fixture.selectedProject = "tooltip"
       Qt.callLater(function() {
-        if (apps.available || apps.visible || apps.interactive || apps.project.id !== "tooltip"
-            || apps.tooltipText !== 'No applications configured for <img src="https://invalid.test/x">')
-          throw new Error("Empty apps state or literal project tooltip failed")
         console.log("PROJECTS_QML_PASS")
         Qt.quit()
       })
@@ -97,7 +96,7 @@ Scope {
         output = result.stdout + result.stderr
         if result.returncode or "PROJECTS_QML_PASS" not in output or "Binding loop detected" in output:
             raise SystemExit(output)
-        print("PASS native QML: text/image/emoji labels, local sources, fallback, and project-specific Apps state")
+        print("PASS native QML: text/image/emoji labels, local sources, fallback, and right-click menu lookup")
 
 
 if __name__ == "__main__":
